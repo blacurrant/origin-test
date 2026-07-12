@@ -47,7 +47,7 @@ const INITIAL_CONFIG: LoveVortexConfig = {
   particleType: "heart",
   
   // Mouse
-  mouseMode: "none",
+  mouseMode: "repel",
   mouseRadius: 150,
   mouseStrength: 6,
 

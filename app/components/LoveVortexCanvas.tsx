@@ -162,6 +162,7 @@ export default function LoveVortexCanvas({
   
   // Timing references
   const timeRef = useRef<number>(0);
+  const timelineTimeRef = useRef<number>(0);
   const lastTSRef = useRef<number>(0);
   const lastPhysicsTimeRef = useRef<number>(0);
   const dprRef = useRef<number>(1);
@@ -654,7 +655,27 @@ export default function LoveVortexCanvas({
         // 3s - 7s: idle / hold (hold text)
         // 7s - 10s: disperse (fly outwards off-screen)
         const loopDuration = 10;
-        const localTime = t % loopDuration;
+        
+        // Calculate what phase the timeline would be in based on the current timeline progress
+        const tempLocalTime = timelineTimeRef.current % loopDuration;
+        let tempPhase: VortexPhase = "scatter";
+        if (tempLocalTime < 1.0) {
+          tempPhase = "scatter";
+        } else if (tempLocalTime < 3.0) {
+          tempPhase = "assemble";
+        } else if (tempLocalTime < 7.0) {
+          tempPhase = "idle";
+        } else {
+          tempPhase = "disperse";
+        }
+
+        // Freeze loop time progression when the mouse is hovering over the canvas in the idle phase
+        const isHoveringInIdle = tempPhase === "idle" && mouseRef.current.isPresent;
+        if (!isPaused && !isHoveringInIdle) {
+          timelineTimeRef.current += dt;
+        }
+
+        const localTime = timelineTimeRef.current % loopDuration;
 
         if (localTime < 1.0) {
           phase = "scatter";
@@ -813,19 +834,46 @@ export default function LoveVortexCanvas({
               }
             }
           } else if (phase === "idle") {
-            if (config.stopOnAssemble) {
-              p.x = p.targetX * targetScaleFactor;
-              p.y = p.targetY * targetScaleFactor;
-              p.vx = 0;
-              p.vy = 0;
-              p.scale = p.targetScale;
-              p.rotation = p.targetRotation;
-            } else {
-              const targetX = p.targetX * targetScaleFactor;
-              const targetY = p.targetY * targetScaleFactor;
+            const targetX = p.targetX * targetScaleFactor;
+            const targetY = p.targetY * targetScaleFactor;
 
-              p.x += (targetX - p.x) * 0.08 * dt60;
-              p.y += (targetY - p.y) * 0.08 * dt60;
+            // In idle, we steer back to the target coordinates
+            p.x += (targetX - p.x) * 0.08 * dt60;
+            p.y += (targetY - p.y) * 0.08 * dt60;
+            p.scale = p.targetScale;
+            p.rotation = p.targetRotation;
+
+            // Apply interactive mouse force deflection based on sidebar config mode
+            if (mouseRef.current.isPresent && config.mouseMode !== "none") {
+              // Convert mouse cursor coordinates relative to canvas center, accounting for globalScale zoom
+              const mx = (mouseRef.current.x - W / 2) / globalScale;
+              const my = (mouseRef.current.y - H / 2) / globalScale;
+              
+              const dx = p.x - mx;
+              const dy = p.y - my;
+              const dist = Math.hypot(dx, dy);
+              const mouseRadius = config.mouseRadius || 120;
+              const mouseStrength = config.mouseStrength || 8;
+
+              if (dist < mouseRadius) {
+                const force = (1.0 - dist / mouseRadius) * mouseStrength;
+                
+                if (config.mouseMode === "repel") {
+                  const angle = Math.atan2(dy, dx);
+                  p.x += Math.cos(angle) * force * dt60;
+                  p.y += Math.sin(angle) * force * dt60;
+                } else if (config.mouseMode === "attract") {
+                  const angle = Math.atan2(dy, dx);
+                  // Push toward mouse (pull force)
+                  p.x -= Math.cos(angle) * force * dt60;
+                  p.y -= Math.sin(angle) * force * dt60;
+                } else if (config.mouseMode === "swirl") {
+                  // Perpendicular rotation around mouse
+                  const angle = Math.atan2(dy, dx) + Math.PI / 2;
+                  p.x += Math.cos(angle) * force * dt60;
+                  p.y += Math.sin(angle) * force * dt60;
+                }
+              }
             }
           } else if (phase === "disperse") {
             // Explode outwards radially from center
